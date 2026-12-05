@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Schachschule">
-<title>Linas Schachschule v1.1</title>
+<title>Linas Schachschule v1.2</title>
 <script id="modusFrueh">try{var j=JSON.parse(localStorage.getItem("linas_schach_v1"));var m=j&&j.einstellungen&&j.einstellungen.modus;if(m==="dark"||m==="light")document.documentElement.setAttribute("data-mode",m);var t=j&&j.einstellungen&&j.einstellungen.theme;if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
 <style>
 /* ═══════════════════════════════════════════════════════════
@@ -489,6 +489,8 @@ details summary { cursor:pointer; font-weight:var(--fw-semi); min-height:32px; d
         <div class="feld" style="margin-bottom:0"><span class="lbl">Wie viel hilft der Trainer?</span><div class="seg" id="einstHilfe">
           <button data-v="viel">Viel Hilfe</button><button data-v="etwas">Etwas</button><button data-v="aus">Keine</button></div>
           <span class="meta" id="hilfeText"></span></div>
+        <div class="feld" style="margin:var(--sp-4) 0 0"><span class="lbl">Zugtempo: wie schnell die Figuren gleiten</span><div class="seg" id="einstTempo">
+          <button data-v="langsam">Langsam</button><button data-v="mittel">Mittel</button><button data-v="schnell">Schnell</button></div></div>
       </div>
       <div class="card">
         <h2>Erfolge</h2>
@@ -524,9 +526,12 @@ details summary { cursor:pointer; font-weight:var(--fw-semi); min-height:32px; d
 <script>
 'use strict';
 // ── Version ──────────────────────────────────────────────────
-const VERSION = '1.1';
+const VERSION = '1.2';
 const BUILD_DATE = '05.12.2026';
 const CHANGELOG = [
+  { v:'1.2', d:'05.12.2026', t:[
+    'Neue Einstellung „Zugtempo“ (Langsam, Mittel, Schnell): wie schnell die Figuren gleiten. Standard ist jetzt Langsam.'
+  ]},
   { v:'1.1', d:'05.12.2026', t:[
     'Figuren gleiten sichtbar vom Start- zum Zielfeld, der Zug des Gegners etwas langsamer.',
     'Beim Zug des Gegners gibt es den Knopf „Zug nochmal zeigen“.'
@@ -841,9 +846,16 @@ function san(s, m) {
 
 // ── Speicher ─────────────────────────────────────────────────
 const KEY = 'linas_schach_v1';
+// Zugtempo: Dauer der Gleitbewegung (ms) für eigenen Zug, Gegnerzug, Bedenkpause des Gegners
+const TEMPO = {
+  langsam: { eigen: 450, gegner: 1100, pause: 700 },
+  mittel:  { eigen: 300, gegner: 700,  pause: 500 },
+  schnell: { eigen: 180, gegner: 380,  pause: 300 }
+};
+const tempo = () => TEMPO[state.einstellungen.tempo] || TEMPO.langsam;
 function standardState() {
   return {
-    einstellungen: { stufe: 0, farbe: 'w', hilfe: 'viel', modus: 'light', theme: 'chrome' },
+    einstellungen: { stufe: 0, farbe: 'w', hilfe: 'viel', tempo: 'langsam', modus: 'light', theme: 'chrome' },
     partie: null,
     statistik: {},
     aufgaben: {}
@@ -857,6 +869,7 @@ function migrieren(d) {
   if (![0,1,2,3].includes(s.einstellungen.stufe)) s.einstellungen.stufe = 0;
   if (!['w','b','z'].includes(s.einstellungen.farbe)) s.einstellungen.farbe = 'w';
   if (!['viel','etwas','aus'].includes(s.einstellungen.hilfe)) s.einstellungen.hilfe = 'viel';
+  if (!TEMPO[s.einstellungen.tempo]) s.einstellungen.tempo = 'langsam';
   if (!['light','dark'].includes(s.einstellungen.modus)) s.einstellungen.modus = 'light';
   if (!THEMES.includes(s.einstellungen.theme)) s.einstellungen.theme = 'chrome';
   s.partie = d.partie && Array.isArray(d.partie.zuege) ? d.partie : null;
@@ -1022,7 +1035,7 @@ function zugMachen(m) {
   const nach = zugAusfuehren(vorher, m);
   G.stellungen.push(nach);
   state.partie.zuege.push({ from: m.from, to: m.to, promo: m.promo });
-  G.anim = { m, dauer: farbe(m.pc) === G.meine ? 260 : 520 };
+  G.anim = { m, dauer: farbe(m.pc) === G.meine ? tempo().eigen : tempo().gegner };
   G.sel = -1; G.tipp = null; G.tippStufe = 0;
   const ende = spielEnde(nach);
   if (ende) { state.partie.ende = ende; statistikZaehlen(ende, nach); }
@@ -1066,7 +1079,7 @@ function computerAnstossen() {
     const fb = hilfe() === 'aus' ? [] : analyseGegnerZug(vorher, m, nach);
     G.meldungen = G.meldungen.filter(x => x.art !== 'info' && !x.stopp).slice(0, 1).concat([kopf], fb).slice(-3);
     renderSpiel();
-  }, 450);
+  }, tempo().pause);
 }
 
 function zugNochmalZeigen() {
@@ -1074,7 +1087,7 @@ function zugNochmalZeigen() {
   for (let i = G.zuege.length - 1; i >= 0; i--) {
     if (farbe(G.zuege[i].pc) !== G.meine) {
       if (i !== G.zuege.length - 1) return; // nur, wenn er der letzte Zug ist
-      G.anim = { m: G.zuege[i], dauer: 700 };
+      G.anim = { m: G.zuege[i], dauer: Math.round(tempo().gegner * 1.3) };
       renderBrett(); return;
     }
   }
@@ -1512,7 +1525,7 @@ function aufgabePruefen(a, s, m) {
 function aufgabeZug(m) {
   const a = AUFGABEN[A.idx], vor = A.s;
   const r = aufgabePruefen(a, vor, m);
-  A.s = zugAusfuehren(vor, m); A.last = { from: m.from, to: m.to }; A.sel = -1; A.anim = { m, dauer: 300 };
+  A.s = zugAusfuehren(vor, m); A.last = { from: m.from, to: m.to }; A.sel = -1; A.anim = { m, dauer: tempo().eigen };
   if (r.ok) {
     A.fertig = true;
     state.aufgaben[a.id] = true; save();
@@ -1536,6 +1549,7 @@ function renderEinstellungen() {
   document.getElementById('einstStufe').innerHTML = STUFEN.map((x, i) => `<button data-i="${i}" aria-pressed="${i === e.stufe}">${x.name}<small>${x.info}</small></button>`).join('');
   document.querySelectorAll('#einstFarbe button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === e.farbe)));
   document.querySelectorAll('#einstHilfe button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === e.hilfe)));
+  document.querySelectorAll('#einstTempo button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === e.tempo)));
   document.getElementById('hilfeText').textContent = HILFE_TEXT[e.hilfe];
   let h = '<tr><th>Gegner</th><th class="z">Siege</th><th class="z">Remis</th><th class="z">Niederl.</th></tr>';
   STUFEN.forEach((x, i) => { const st = state.statistik[i] || { s:0, n:0, r:0 }; h += `<tr><td>${x.name}</td><td class="z">${st.s}</td><td class="z">${st.r}</td><td class="z">${st.n}</td></tr>`; });
@@ -1572,6 +1586,7 @@ function init() {
   document.getElementById('einstStufe').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (!b) return; state.einstellungen.stufe = +b.dataset.i; save(); renderEinstellungen(); });
   document.querySelectorAll('#einstFarbe button').forEach(b => b.onclick = () => { state.einstellungen.farbe = b.dataset.v; save(); renderEinstellungen(); });
   document.querySelectorAll('#einstHilfe button').forEach(b => b.onclick = () => { state.einstellungen.hilfe = b.dataset.v; save(); renderEinstellungen(); renderSpiel(); });
+  document.querySelectorAll('#einstTempo button').forEach(b => b.onclick = () => { state.einstellungen.tempo = b.dataset.v; save(); renderEinstellungen(); });
   document.querySelectorAll('#segModus [data-modus]').forEach(b => b.onclick = () => { state.einstellungen.modus = b.dataset.modus; save(); modusAnwenden(b.dataset.modus); });
   document.querySelectorAll('.theme-dot').forEach(b => b.onclick = () => { state.einstellungen.theme = b.dataset.key; save(); themeAnwenden(b.dataset.key); });
   document.getElementById('btnStatReset').onclick = () => modalOeffnen(`<h2>Erfolge zurücksetzen?</h2><p>Siege, Niederlagen und gelöste Aufgaben werden gelöscht. Die laufende Partie bleibt.</p>
