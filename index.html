@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Schachschule">
-<title>Linas Schachschule v1.4</title>
+<title>Linas Schachschule v1.5</title>
 <script id="modusFrueh">try{var j=JSON.parse(localStorage.getItem("linas_schach_v1"));var m=j&&j.einstellungen&&j.einstellungen.modus;if(m==="dark"||m==="light")document.documentElement.setAttribute("data-mode",m);var t=j&&j.einstellungen&&j.einstellungen.theme;if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
 <style>
 /* ═══════════════════════════════════════════════════════════
@@ -543,9 +543,14 @@ details summary { cursor:pointer; font-weight:var(--fw-semi); min-height:32px; d
 <script>
 'use strict';
 // ── Version ──────────────────────────────────────────────────
-const VERSION = '1.4';
+const VERSION = '1.5';
 const BUILD_DATE = '05.12.2026';
 const CHANGELOG = [
+  { v:'1.5', d:'05.12.2026', t:[
+    'Ole hält das Spiel nur noch an, wenn du selbst eine Figur verschenkst oder gleich mattgesetzt werden kannst.',
+    'Verpasste Chancen (ab einer Figur, kein Bauer) kommen nur noch bei „Viel Hilfe“ als kurze Blase, die von selbst verschwindet.',
+    'Bei „Etwas“ meldet Ole nur noch Gefahren: kein Lob, keine Tipps, keine verpassten Chancen.'
+  ]},
   { v:'1.4', d:'05.12.2026', t:[
     'Ole meldet sich jetzt als Sprechblase direkt über dem Brett, sobald der Zug fertig gezogen ist: Tipps, Warnungen, Lob.',
     'Antippen schließt die Blase, Lob verschwindet nach ein paar Sekunden von selbst. Bei groben Fehlern stehen „Nochmal überlegen“ und „Trotzdem so spielen“ direkt in der Blase.',
@@ -1040,6 +1045,8 @@ function partieAufbauen() {
   p.zuege = G.zuege.map(m => ({ from: m.from, to: m.to, promo: m.promo }));
   G.meine = p.meine; G.orient = p.meine; G.sel = -1; G.tipp = null; G.tippStufe = 0; G.pause = false; G.busy = false;
 }
+// Bei „Etwas“ nur Warnungen und Fehler zeigen
+const nurGefahren = l => hilfe() === 'etwas' ? l.filter(x => x.art === 'warnung' || x.art === 'fehler') : l;
 const akt = () => G.stellungen[G.stellungen.length - 1];
 const hilfe = () => state.einstellungen.hilfe;
 
@@ -1072,7 +1079,7 @@ function spielerZieht(m) {
   const { vorher, nach, ende } = zugMachen(m);
   G.aktionen = [];
   if (ende) { popZu('popSpiel'); G.meldungen = endeMeldung(ende, nach); renderSpiel(); endeDialog(ende, nach); return; }
-  const fb = hilfe() === 'aus' ? [] : analyseEigenerZug(vorher, m, nach);
+  const fb = nurGefahren(hilfe() === 'aus' ? [] : analyseEigenerZug(vorher, m, nach));
   G.meldungen = fb.length ? fb : [{ art:'info', lbl:'Dein Zug', txt: G.sans[G.sans.length - 1] }];
   const stopp = fb.find(x => x.stopp);
   if (stopp) {
@@ -1103,7 +1110,7 @@ function computerAnstossen() {
     const { vorher, nach, ende } = zugMachen(m);
     const kopf = { art:'info', lbl:'Gegner', zeigen:true, txt: G.sans[G.sans.length - 1] + (m.cap ? ` – hat ${deinA(typ(m.cap))} geschlagen.` : '') };
     if (ende) { popZu('popSpiel'); G.meldungen = [kopf].concat(endeMeldung(ende, nach)); renderSpiel(); endeDialog(ende, nach); return; }
-    const fb = hilfe() === 'aus' ? [] : analyseGegnerZug(vorher, m, nach);
+    const fb = nurGefahren(hilfe() === 'aus' ? [] : analyseGegnerZug(vorher, m, nach));
     G.meldungen = G.meldungen.filter(x => x.art !== 'info' && !x.stopp).slice(0, 1).concat([kopf], fb).slice(-3);
     renderSpiel();
     olePop('popSpiel', fuerPop(fb), { warten: tempo().gegner });
@@ -1168,8 +1175,8 @@ function analyseEigenerZug(vor, m, nach) {
   const me = vor.turn, opp = gegner(me), t = typ(m.pc), out = [];
   // 1) verpasstes Matt
   const matt = mattInEins(vor);
-  if (matt && !gleicherZug(matt, m)) {
-    out.push({ art:'fehler', lbl:'Chance verpasst', txt:'Oh! Hier gab es ein Matt in einem Zug. Willst du es suchen?', stopp:true, pfeil:null });
+  if (matt && !gleicherZug(matt, m) && !mattInEins(nach)) {
+    if (hilfe() === 'viel') out.push({ art:'tipp', lbl:'Chance verpasst', txt:'Hier gab es ein Matt in einem Zug. Beim nächsten Mal genau nach Schach schauen!', kurz:true });
     return out;
   }
   // 2) Gegner kann jetzt mattsetzen
@@ -1203,10 +1210,9 @@ function analyseEigenerZug(vor, m, nach) {
       }
       out.push({ art: grob ? 'fehler' : 'warnung', lbl: grob ? 'Achtung' : 'Vorsicht', txt, stopp: grob, gefahrSq: h ? h.sq : -1 });
     } else {
-      let txt = bestM && bestM.cap
+      if (grob && hilfe() === 'viel') out.push({ art:'tipp', lbl:'Chance verpasst', kurz:true, txt: bestM && bestM.cap
         ? `Da war mehr drin: Du hättest ${einA(typ(bestM.cap))} gewinnen können.`
-        : 'Es gab einen Zug, der dir Material gewonnen hätte.';
-      out.push({ art: grob ? 'warnung' : 'tipp', lbl:'Chance verpasst', txt: txt + ' Willst du nochmal schauen?', stopp: grob, pfeil: null });
+        : 'Da war mehr drin: Es gab einen Zug, der eine Figur gewinnt.' });
     }
     return out;
   }
@@ -1386,7 +1392,7 @@ function olePop(id, liste, o) {
       el.onclick = () => popZu(id);
     }
     el.hidden = false;
-    const auto = o.autoZu !== undefined ? o.autoZu : (liste.every(x => x.art === 'gut' || x.art === 'info') ? 3500 : 0);
+    const auto = o.autoZu !== undefined ? o.autoZu : (liste.every(x => x.art === 'gut' || x.art === 'info' || x.kurz) ? 3500 : 0);
     if (auto && !fest) POP[id] = setTimeout(() => popZu(id), auto);
   }, o.warten || 0);
 }
@@ -1615,8 +1621,8 @@ function aufgabeZug(m) {
 
 // ══ EINSTELLUNGEN ════════════════════════════════════════════
 const HILFE_TEXT = {
-  viel: 'Farbige Zeichen auf dem Brett, Figuren in Gefahr blinken, der Trainer kommentiert jeden Zug und hält bei Fehlern an.',
-  etwas: 'Keine Farben auf dem Brett, aber der Trainer kommentiert und hält bei Fehlern an.',
+  viel: 'Farbige Zeichen auf dem Brett, Figuren in Gefahr blinken, der Trainer kommentiert jeden Zug und hält an, wenn du etwas verschenkst.',
+  etwas: 'Keine Farben auf dem Brett. Der Trainer meldet nur Gefahren und hält an, wenn du etwas verschenkst.',
   aus: 'Der Trainer schweigt. Für die echte Prüfung! Tipps gibt es trotzdem.'
 };
 function renderEinstellungen() {
