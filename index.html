@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Schachschule">
-<title>Linas Schachschule v1.3</title>
+<title>Linas Schachschule v1.4</title>
 <script id="modusFrueh">try{var j=JSON.parse(localStorage.getItem("linas_schach_v1"));var m=j&&j.einstellungen&&j.einstellungen.modus;if(m==="dark"||m==="light")document.documentElement.setAttribute("data-mode",m);var t=j&&j.einstellungen&&j.einstellungen.theme;if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
 <style>
 /* ═══════════════════════════════════════════════════════════
@@ -172,7 +172,22 @@ main { padding:var(--sp-4); padding-bottom:calc(var(--sp-6) + env(safe-area-inse
 }
 
 /* ── Brett ───────────────────────────────────────────────── */
-.brett-rahmen { width:min(100%, 640px); }
+.brett-rahmen { width:min(100%, 640px); position:relative; }
+.ole-pop { position:absolute; z-index:30; top:40px; left:3%; right:3%; display:flex; gap:var(--sp-3); align-items:flex-start;
+  background:var(--surface); border:1px solid var(--line); border-radius:var(--r-lg); box-shadow:var(--sh-3);
+  padding:var(--sp-3) var(--sp-6) var(--sp-3) var(--sp-3); animation:popEin 280ms var(--ease); cursor:pointer; }
+.ole-pop .eule { width:52px; height:52px; flex:none; }
+.ole-pop .blase { gap:var(--sp-2); }
+.ole-pop .msg { font-size:var(--fs-lg); }
+.pop-zu { position:absolute; top:6px; right:6px; width:36px; height:36px; padding:0; border:0; background:none; font-size:24px; line-height:1; color:var(--text-2); cursor:pointer; }
+.pop-aktion { display:flex; flex-wrap:wrap; gap:var(--sp-2); }
+.pop-aktion button { flex:1 1 auto; }
+.ole-pop.fest { cursor:default; padding-right:var(--sp-3); }
+/* Handy und Tablet hochkant: Blase unten am Bildschirm, damit sie auch beim Scrollen sichtbar ist */
+@media (max-width: 899px), (max-aspect-ratio: 1/1) {
+  .ole-pop { position:fixed; top:auto; bottom:calc(var(--sp-3) + env(safe-area-inset-bottom)); left:var(--sp-3); right:var(--sp-3); max-width:620px; margin:0 auto; }
+}
+@keyframes popEin { from { opacity:0; transform:translateY(-10px) scale(.97); } to { opacity:1; transform:none; } }
 @media (min-width: 900px) and (min-aspect-ratio: 1/1) {
   .brett-rahmen { width:min(calc(100vh - 150px), calc(100vw - 480px), 720px); }
 }
@@ -340,6 +355,7 @@ details summary { cursor:pointer; font-weight:var(--fw-semi); min-height:32px; d
       <div class="brett-rahmen">
         <div class="brett-info"><span id="infoOben"></span><span class="geschlagen" id="geschlagenOben"></span></div>
         <div class="brett-wrap" id="brettSpiel"></div>
+        <div class="ole-pop" id="popSpiel" hidden></div>
         <div class="brett-info unten"><span id="infoUnten"></span><span class="geschlagen" id="geschlagenUnten"></span></div>
       </div>
       <div class="seite">
@@ -392,6 +408,7 @@ details summary { cursor:pointer; font-weight:var(--fw-semi); min-height:32px; d
         <div class="brett-rahmen">
           <div class="brett-info"><span id="aufgTitel"></span><span></span></div>
           <div class="brett-wrap" id="brettAufg"></div>
+          <div class="ole-pop" id="popAufg" hidden></div>
         </div>
         <div class="seite">
           <div class="card">
@@ -526,9 +543,14 @@ details summary { cursor:pointer; font-weight:var(--fw-semi); min-height:32px; d
 <script>
 'use strict';
 // ── Version ──────────────────────────────────────────────────
-const VERSION = '1.3';
+const VERSION = '1.4';
 const BUILD_DATE = '05.12.2026';
 const CHANGELOG = [
+  { v:'1.4', d:'05.12.2026', t:[
+    'Ole meldet sich jetzt als Sprechblase direkt über dem Brett, sobald der Zug fertig gezogen ist: Tipps, Warnungen, Lob.',
+    'Antippen schließt die Blase, Lob verschwindet nach ein paar Sekunden von selbst. Bei groben Fehlern stehen „Nochmal überlegen“ und „Trotzdem so spielen“ direkt in der Blase.',
+    'Auch die Aufgaben zeigen Aufgabentext, Tipp und Ergebnis als Sprechblase.'
+  ]},
   { v:'1.3', d:'05.12.2026', t:[
     'Auf dem Handy steht oben wieder der ganze Name „Linas Schachschule“, die vier Reiter passen in eine Zeile.'
   ]},
@@ -994,7 +1016,7 @@ const G = {
 };
 
 function partieNeu(stufe, farbeWahl) {
-  clearTimeout(G.timer);
+  clearTimeout(G.timer); popZu('popSpiel');
   const meine = farbeWahl === 'z' ? (Math.random() < .5 ? 'w' : 'b') : farbeWahl;
   state.partie = { start: START_FEN, zuege: [], meine, stufe, ende: null, gezaehlt: false, tipps: 0 };
   save();
@@ -1049,7 +1071,7 @@ function zugMachen(m) {
 function spielerZieht(m) {
   const { vorher, nach, ende } = zugMachen(m);
   G.aktionen = [];
-  if (ende) { G.meldungen = endeMeldung(ende, nach); renderSpiel(); endeDialog(ende, nach); return; }
+  if (ende) { popZu('popSpiel'); G.meldungen = endeMeldung(ende, nach); renderSpiel(); endeDialog(ende, nach); return; }
   const fb = hilfe() === 'aus' ? [] : analyseEigenerZug(vorher, m, nach);
   G.meldungen = fb.length ? fb : [{ art:'info', lbl:'Dein Zug', txt: G.sans[G.sans.length - 1] }];
   const stopp = fb.find(x => x.stopp);
@@ -1061,9 +1083,11 @@ function spielerZieht(m) {
     ];
     if (stopp.pfeil) G.tipp = stopp.pfeil;
     renderSpiel();
+    olePop('popSpiel', fuerPop(fb), { aktionen: G.aktionen, warten: tempo().eigen });
     return;
   }
   renderSpiel();
+  olePop('popSpiel', fuerPop(fb), { warten: tempo().eigen });
   computerAnstossen();
 }
 
@@ -1078,10 +1102,11 @@ function computerAnstossen() {
     if (!m) return;
     const { vorher, nach, ende } = zugMachen(m);
     const kopf = { art:'info', lbl:'Gegner', zeigen:true, txt: G.sans[G.sans.length - 1] + (m.cap ? ` – hat ${deinA(typ(m.cap))} geschlagen.` : '') };
-    if (ende) { G.meldungen = [kopf].concat(endeMeldung(ende, nach)); renderSpiel(); endeDialog(ende, nach); return; }
+    if (ende) { popZu('popSpiel'); G.meldungen = [kopf].concat(endeMeldung(ende, nach)); renderSpiel(); endeDialog(ende, nach); return; }
     const fb = hilfe() === 'aus' ? [] : analyseGegnerZug(vorher, m, nach);
     G.meldungen = G.meldungen.filter(x => x.art !== 'info' && !x.stopp).slice(0, 1).concat([kopf], fb).slice(-3);
     renderSpiel();
+    olePop('popSpiel', fuerPop(fb), { warten: tempo().gegner });
   }, tempo().pause);
 }
 
@@ -1096,7 +1121,7 @@ function zugNochmalZeigen() {
   }
 }
 function zurueck() {
-  clearTimeout(G.timer); G.busy = false;
+  clearTimeout(G.timer); G.busy = false; popZu('popSpiel');
   if (!G.zuege.length) return;
   // bis zum letzten eigenen Zug zurück (eigener Zug wird auch zurückgenommen)
   do {
@@ -1306,10 +1331,12 @@ function tippKlick() {
     G.meldungen = [{ art:'tipp', lbl:'Tipp', txt: G.tippDaten.grund }];
   }
   renderSpiel();
+  olePop('popSpiel', G.meldungen);
 }
 
 // ── Klick aufs Brett ─────────────────────────────────────────
 function brettKlick(sq) {
+  if (popOffen('popSpiel') && !G.pause) popZu('popSpiel');
   const s = akt();
   if (state.partie.ende || G.busy || G.pause || s.turn !== G.meine) return;
   const pc = s.b[sq];
@@ -1329,6 +1356,47 @@ function umwandlungWahl(c, cb) {
     <div class="figwahl">${fig.map(f => `<button data-p="${f}" aria-label="${NAMEN[f][0]}"><span class="fig ${c}">${glyph(f)}</span></button>`).join('')}</div>`,
     m => m.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { modalZu(); cb(b.dataset.p); }), true);
 }
+
+// ── Ole als Sprechblase über dem Brett ───────────────────────
+const POP = {};
+const msgHtml = x => `<div class="msg ${x.art}"><span class="lbl">${esc(x.lbl)}</span>${esc(x.txt)}</div>`;
+// liste: Meldungen; aktionen: Knöpfe (dann nur per Knopf schließbar); warten: ms bis zum Erscheinen; autoZu: ms bis zum Ausblenden (0 = bleibt)
+function olePop(id, liste, o) {
+  o = o || {};
+  if (!liste.length) return;
+  clearTimeout(POP[id + 'w']);
+  POP[id + 'w'] = setTimeout(() => {
+    const el = document.getElementById(id);
+    clearTimeout(POP[id]);
+    const fest = !!(o.aktionen && o.aktionen.length);
+    el.className = 'ole-pop' + (fest ? ' fest' : '');
+    el.innerHTML = `<svg class="eule" aria-hidden="true"><use href="#eule"></use></svg><div class="blase">${liste.map(msgHtml).join('')}${fest ? '<div class="pop-aktion"></div>' : ''}</div>`
+      + (fest ? '' : '<button class="pop-zu" aria-label="Schließen">×</button>');
+    if (fest) {
+      const box = el.querySelector('.pop-aktion');
+      o.aktionen.forEach(a => {
+        const b = document.createElement('button');
+        if (a.primary) b.className = 'primary';
+        b.innerHTML = `<svg class="ic" aria-hidden="true"><use href="#${a.icon}"></use></svg>${esc(a.txt)}`;
+        b.onclick = e => { e.stopPropagation(); popZu(id); a.fn(); };
+        box.appendChild(b);
+      });
+      el.onclick = null;
+    } else {
+      el.onclick = () => popZu(id);
+    }
+    el.hidden = false;
+    const auto = o.autoZu !== undefined ? o.autoZu : (liste.every(x => x.art === 'gut' || x.art === 'info') ? 3500 : 0);
+    if (auto && !fest) POP[id] = setTimeout(() => popZu(id), auto);
+  }, o.warten || 0);
+}
+function popZu(id) {
+  clearTimeout(POP[id]); clearTimeout(POP[id + 'w']);
+  const el = document.getElementById(id);
+  if (el) { el.hidden = true; el.innerHTML = ''; }
+}
+const popOffen = id => !document.getElementById(id).hidden;
+const fuerPop = l => l.filter(x => x.art !== 'info');
 
 // ── Rendern Spiel ────────────────────────────────────────────
 function renderSpiel() { renderBrett(); renderInfo(); renderTrainer(); renderPlan(); renderZuege(); }
@@ -1478,6 +1546,7 @@ function aufgabeStarten(i) {
   document.getElementById('aufgUebersicht').hidden = true;
   document.getElementById('aufgDetail').hidden = false;
   renderAufgabe();
+  olePop('popAufg', [{ art:'info', lbl: AUFGABEN[i].titel, txt: AUFGABEN[i].text }], { autoZu: 0 });
 }
 function renderAufgabe() {
   const a = AUFGABEN[A.idx];
@@ -1496,6 +1565,7 @@ function renderAufgabe() {
   document.getElementById('aufgWeiter').hidden = A.idx >= AUFGABEN.length - 1;
 }
 function aufgabeKlick(sq) {
+  if (popOffen('popAufg')) popZu('popAufg');
   if (A.fertig) return;
   const s = A.s, pc = s.b[sq];
   if (A.sel >= 0) {
@@ -1534,10 +1604,12 @@ function aufgabeZug(m) {
     state.aufgaben[a.id] = true; save();
     A.meldung = { art:'gut', lbl:'Richtig!', txt: a.art === 'matt' ? 'Schachmatt! Super gefunden.' : a.art === 'retten' ? 'Super, deine Figur ist in Sicherheit!' : 'Genau! Figur gewonnen.' };
     renderAufgabe();
+    olePop('popAufg', [A.meldung], { warten: tempo().eigen, autoZu: 0 });
   } else {
     A.meldung = { art:'warnung', lbl:'Nicht ganz', txt: r.txt + ' Probier es nochmal.' };
     renderAufgabe();
-    setTimeout(() => { if (!A.fertig && A.idx >= 0) { A.s = fenLesen(a.fen); A.last = null; renderAufgabe(); } }, 1600);
+    olePop('popAufg', [A.meldung], { warten: tempo().eigen, autoZu: 0 });
+    setTimeout(() => { if (!A.fertig && A.idx >= 0) { A.s = fenLesen(a.fen); A.last = null; renderAufgabe(); } }, 1600 + tempo().eigen);
   }
 }
 
@@ -1583,9 +1655,9 @@ function init() {
   document.getElementById('btnDrehen').onclick = () => { G.orient = gegner(G.orient); renderBrett(); renderInfo(); };
   document.getElementById('aufgGrid').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) aufgabeStarten(+b.dataset.i); });
   document.getElementById('aufgNochmal').onclick = () => aufgabeStarten(A.idx);
-  document.getElementById('aufgTipp').onclick = () => { A.tipp = true; renderAufgabe(); };
+  document.getElementById('aufgTipp').onclick = () => { A.tipp = true; renderAufgabe(); olePop('popAufg', [{ art:'tipp', lbl:'Tipp', txt: AUFGABEN[A.idx].tipp }], { autoZu: 0 }); };
   document.getElementById('aufgWeiter').onclick = () => { if (A.idx < AUFGABEN.length - 1) aufgabeStarten(A.idx + 1); };
-  document.getElementById('aufgZurueckListe').onclick = () => { A.idx = -1; document.getElementById('aufgDetail').hidden = true; document.getElementById('aufgUebersicht').hidden = false; renderAufgabenListe(); };
+  document.getElementById('aufgZurueckListe').onclick = () => { popZu('popAufg'); A.idx = -1; document.getElementById('aufgDetail').hidden = true; document.getElementById('aufgUebersicht').hidden = false; renderAufgabenListe(); };
   document.getElementById('einstStufe').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (!b) return; state.einstellungen.stufe = +b.dataset.i; save(); renderEinstellungen(); });
   document.querySelectorAll('#einstFarbe button').forEach(b => b.onclick = () => { state.einstellungen.farbe = b.dataset.v; save(); renderEinstellungen(); });
   document.querySelectorAll('#einstHilfe button').forEach(b => b.onclick = () => { state.einstellungen.hilfe = b.dataset.v; save(); renderEinstellungen(); renderSpiel(); });
