@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Schachschule">
-<title>Linas Schachschule v1.0</title>
+<title>Linas Schachschule v1.1</title>
 <script id="modusFrueh">try{var j=JSON.parse(localStorage.getItem("linas_schach_v1"));var m=j&&j.einstellungen&&j.einstellungen.modus;if(m==="dark"||m==="light")document.documentElement.setAttribute("data-mode",m);var t=j&&j.einstellungen&&j.einstellungen.theme;if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
 <style>
 /* ═══════════════════════════════════════════════════════════
@@ -225,6 +225,8 @@ main { padding:var(--sp-4); padding-bottom:calc(var(--sp-6) + env(safe-area-inse
 .msg.fehler { background:var(--st-rot-bg); border-left-color:var(--st-rot); }
 .msg.fehler .lbl { color:var(--st-rot-fg); }
 .msg.info .lbl { color:var(--text-2); }
+.link-btn { background:none; border:0; padding:0 2px; min-height:32px; font-size:var(--fs-sm); color:var(--text); text-decoration:underline; text-decoration-color:var(--text-2); text-underline-offset:3px; cursor:pointer; }
+.link-btn:hover { text-decoration-color:var(--accent); }
 .trainer-aktion { display:flex; flex-wrap:wrap; gap:var(--sp-2); }
 .trainer-aktion button { flex:1 1 auto; }
 
@@ -522,9 +524,13 @@ details summary { cursor:pointer; font-weight:var(--fw-semi); min-height:32px; d
 <script>
 'use strict';
 // ── Version ──────────────────────────────────────────────────
-const VERSION = '1.0';
+const VERSION = '1.1';
 const BUILD_DATE = '05.12.2026';
 const CHANGELOG = [
+  { v:'1.1', d:'05.12.2026', t:[
+    'Figuren gleiten sichtbar vom Start- zum Zielfeld, der Zug des Gegners etwas langsamer.',
+    'Beim Zug des Gegners gibt es den Knopf „Zug nochmal zeigen“.'
+  ]},
   { v:'1.0', d:'05.12.2026', t:[
     'Erste Version: Schach gegen den Computer in vier Stufen (Maus, Hase, Fuchs, Löwe).',
     'Trainer Ole kommentiert jeden Zug: verschenkte Figuren, verpasste Chancen, Drohungen des Gegners, gute Züge.',
@@ -916,6 +922,28 @@ function brettZeichnen(el, o) {
   html += '</div>';
   if (o.pfeil) html += pfeilSvg(o.pfeil, flip);
   el.innerHTML = html;
+  if (o.anim) zugAnimieren(el, o.anim.m, flip, o.anim.dauer);
+}
+// ── Zug-Animation: Figur gleitet vom Start- zum Zielfeld ──
+function zugAnimieren(el, m, flip, dauer) {
+  if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const paare = [[m.from, m.to]];
+  const w = farbe(m.pc) === 'w';
+  if (m.flag === 'ck') paare.push(w ? [63, 61] : [7, 5]);
+  if (m.flag === 'cq') paare.push(w ? [56, 59] : [0, 3]);
+  const pos = sq => { let r = sq >> 3, f = sq & 7; if (flip) { r = 7 - r; f = 7 - f; } return [f, r]; };
+  for (const [von, nach] of paare) {
+    const zielEl = el.querySelector(`[data-sq="${nach}"]`), fig = zielEl && zielEl.querySelector('.fig');
+    if (!fig || !fig.animate) continue;
+    const gr = zielEl.offsetWidth, [f1, r1] = pos(von), [f2, r2] = pos(nach);
+    const dx = (f1 - f2) * gr, dy = (r1 - r2) * gr;
+    fig.style.zIndex = 10;
+    const a = fig.animate([
+      { transform: `translate(${dx}px, ${dy}px) translateY(2%) scale(1.08)` },
+      { transform: 'translateY(2%) scale(1)' }
+    ], { duration: dauer, easing: 'cubic-bezier(.3,.7,.2,1)' });
+    a.onfinish = a.oncancel = () => { fig.style.zIndex = ''; };
+  }
 }
 function pfeilSvg(p, flip) {
   const pos = sq => { let r = sq >> 3, f = sq & 7; if (flip) { r = 7 - r; f = 7 - f; } return [f + .5, r + .5]; };
@@ -946,7 +974,7 @@ function zielBewertung(s, m) {
 const G = {
   stellungen: [], zuege: [], sans: [],
   meine: 'w', sel: -1, busy: false, timer: null, pause: false,
-  tipp: null, tippStufe: 0, orient: 'w', meldungen: [], aktionen: []
+  tipp: null, tippStufe: 0, orient: 'w', meldungen: [], aktionen: [], anim: null
 };
 
 function partieNeu(stufe, farbeWahl) {
@@ -994,6 +1022,7 @@ function zugMachen(m) {
   const nach = zugAusfuehren(vorher, m);
   G.stellungen.push(nach);
   state.partie.zuege.push({ from: m.from, to: m.to, promo: m.promo });
+  G.anim = { m, dauer: farbe(m.pc) === G.meine ? 260 : 520 };
   G.sel = -1; G.tipp = null; G.tippStufe = 0;
   const ende = spielEnde(nach);
   if (ende) { state.partie.ende = ende; statistikZaehlen(ende, nach); }
@@ -1032,7 +1061,7 @@ function computerAnstossen() {
     G.busy = false;
     if (!m) return;
     const { vorher, nach, ende } = zugMachen(m);
-    const kopf = { art:'info', lbl:'Gegner', txt: G.sans[G.sans.length - 1] + (m.cap ? ` – hat ${deinA(typ(m.cap))} geschlagen.` : '') };
+    const kopf = { art:'info', lbl:'Gegner', zeigen:true, txt: G.sans[G.sans.length - 1] + (m.cap ? ` – hat ${deinA(typ(m.cap))} geschlagen.` : '') };
     if (ende) { G.meldungen = [kopf].concat(endeMeldung(ende, nach)); renderSpiel(); endeDialog(ende, nach); return; }
     const fb = hilfe() === 'aus' ? [] : analyseGegnerZug(vorher, m, nach);
     G.meldungen = G.meldungen.filter(x => x.art !== 'info' && !x.stopp).slice(0, 1).concat([kopf], fb).slice(-3);
@@ -1040,6 +1069,16 @@ function computerAnstossen() {
   }, 450);
 }
 
+function zugNochmalZeigen() {
+  // letzten Zug des Gegners nochmal abspielen (falls danach schon eigener Zug: den des Gegners davor)
+  for (let i = G.zuege.length - 1; i >= 0; i--) {
+    if (farbe(G.zuege[i].pc) !== G.meine) {
+      if (i !== G.zuege.length - 1) return; // nur, wenn er der letzte Zug ist
+      G.anim = { m: G.zuege[i], dauer: 700 };
+      renderBrett(); return;
+    }
+  }
+}
 function zurueck() {
   clearTimeout(G.timer); G.busy = false;
   if (!G.zuege.length) return;
@@ -1292,6 +1331,7 @@ function renderBrett() {
   }
   if (hilfe() === 'viel' && meinZug) o.gefahr = haengende(s.b, G.meine).map(x => x.sq);
   if (G.pause) { const st = G.meldungen.find(x => x.stopp && x.gefahrSq >= 0); if (st) o.gefahr = [st.gefahrSq]; }
+  if (G.anim) { o.anim = G.anim; G.anim = null; }
   brettZeichnen(document.getElementById('brettSpiel'), o);
   // geschlagene Figuren
   const start = { p:8, n:2, b:2, r:2, q:1 }, cnt = { w:{}, b:{} };
@@ -1319,7 +1359,7 @@ function renderInfo() {
 }
 function renderTrainer() {
   document.getElementById('trainerBlase').innerHTML = G.meldungen.map(x =>
-    `<div class="msg ${x.art}"><span class="lbl">${esc(x.lbl)}</span>${esc(x.txt)}</div>`).join('');
+    `<div class="msg ${x.art}"><span class="lbl">${esc(x.lbl)}</span>${esc(x.txt)}${x.zeigen ? ' <button class="link-btn" data-zeigen="1">Zug nochmal zeigen</button>' : ''}</div>`).join('');
   const box = document.getElementById('trainerAktion');
   box.innerHTML = '';
   box.hidden = !G.aktionen.length;
@@ -1431,7 +1471,8 @@ function renderAufgabe() {
     const seen = {};
     for (const m of legaleZuege(A.s).filter(m => m.from === A.sel)) { if (seen[m.to]) continue; seen[m.to] = 1; ziele.push({ to: m.to, art: m.cap ? 'ring' : '' }); }
   }
-  brettZeichnen(document.getElementById('brettAufg'), { s: A.s, orient: 'w', sel: A.sel, ziele, last: A.last, gefahr: [] });
+  brettZeichnen(document.getElementById('brettAufg'), { s: A.s, orient: 'w', sel: A.sel, ziele, last: A.last, gefahr: [], anim: A.anim });
+  A.anim = null;
   const x = A.meldung;
   document.getElementById('aufgBlase').innerHTML = `<div class="msg ${x.art}"><span class="lbl">${esc(x.lbl)}</span>${esc(x.txt)}</div>`
     + (A.tipp && !A.fertig ? `<div class="msg tipp"><span class="lbl">Tipp</span>${esc(a.tipp)}</div>` : '');
@@ -1471,7 +1512,7 @@ function aufgabePruefen(a, s, m) {
 function aufgabeZug(m) {
   const a = AUFGABEN[A.idx], vor = A.s;
   const r = aufgabePruefen(a, vor, m);
-  A.s = zugAusfuehren(vor, m); A.last = { from: m.from, to: m.to }; A.sel = -1;
+  A.s = zugAusfuehren(vor, m); A.last = { from: m.from, to: m.to }; A.sel = -1; A.anim = { m, dauer: 300 };
   if (r.ok) {
     A.fertig = true;
     state.aufgaben[a.id] = true; save();
@@ -1519,6 +1560,7 @@ function init() {
   document.getElementById('brettSpiel').addEventListener('click', e => { const q = e.target.closest('[data-sq]'); if (q) brettKlick(+q.dataset.sq); });
   document.getElementById('brettAufg').addEventListener('click', e => { const q = e.target.closest('[data-sq]'); if (q) aufgabeKlick(+q.dataset.sq); });
   document.getElementById('btnTipp').onclick = tippKlick;
+  document.getElementById('trainerBlase').addEventListener('click', e => { if (e.target.closest('[data-zeigen]')) zugNochmalZeigen(); });
   document.getElementById('btnZurueck').onclick = zurueck;
   document.getElementById('btnNeu').onclick = neuDialog;
   document.getElementById('btnDrehen').onclick = () => { G.orient = gegner(G.orient); renderBrett(); renderInfo(); };
