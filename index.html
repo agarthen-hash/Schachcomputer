@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Schachschule">
-<title>Linas Schachschule v1.6</title>
+<title>Linas Schachschule v1.7</title>
 <script id="modusFrueh">try{var j=JSON.parse(localStorage.getItem("linas_schach_v1"));var m=j&&j.einstellungen&&j.einstellungen.modus;if(m==="dark"||m==="light")document.documentElement.setAttribute("data-mode",m);var t=j&&j.einstellungen&&j.einstellungen.theme;if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
 <style>
 /* ═══════════════════════════════════════════════════════════
@@ -187,12 +187,8 @@ main { padding:var(--sp-4); padding-bottom:calc(var(--sp-6) + env(safe-area-inse
 @media (min-width: 900px) and (min-aspect-ratio: 1/1) {
   .ole-pop { display:none !important; }
 }
-.card.aufleuchten { animation:karteLeuchten 1.1s var(--ease) 2; }
-@keyframes karteLeuchten {
-  0%   { box-shadow:0 0 0 0 transparent; border-color:var(--line); }
-  35%  { box-shadow:0 0 0 4px color-mix(in srgb, var(--leucht) 55%, transparent); border-color:var(--leucht); }
-  100% { box-shadow:0 0 0 0 transparent; border-color:var(--line); }
-}
+.card.status-karte { transition:border-color 500ms var(--ease), box-shadow 500ms var(--ease); }
+.card.status-karte[data-status] { border-color:var(--leucht); box-shadow:0 0 0 3px color-mix(in srgb, var(--leucht) 40%, transparent); }
 @keyframes popEin { from { opacity:0; transform:translateY(-10px) scale(.97); } to { opacity:1; transform:none; } }
 @media (min-width: 900px) and (min-aspect-ratio: 1/1) {
   .brett-rahmen { width:min(calc(100vh - 150px), calc(100vw - 480px), 720px); }
@@ -549,9 +545,13 @@ details summary { cursor:pointer; font-weight:var(--fw-semi); min-height:32px; d
 <script>
 'use strict';
 // ── Version ──────────────────────────────────────────────────
-const VERSION = '1.6';
+const VERSION = '1.7';
 const BUILD_DATE = '12.12.2026';
 const CHANGELOG = [
+  { v:'1.7', d:'12.12.2026', t:[
+    'Am PC pulsiert Oles Karte nicht mehr. Der Rahmen nimmt ruhig die Farbe des wichtigsten Hinweises an und bleibt so, bis du eine Figur antippst.',
+    'Nur noch ein Farbwechsel pro Runde: erst wenn du wieder dran bist, zählt der wichtigste Hinweis aus deinem und dem gegnerischen Zug. Grobe Fehler werden sofort rot.'
+  ]},
   { v:'1.6', d:'12.12.2026', t:[
     'Oles Hinweise verdecken nie mehr das Brett.',
     'Am PC leuchtet stattdessen Oles Karte rechts kurz in der Farbe des Hinweises auf (rot, orange, violett, grün).',
@@ -1032,7 +1032,7 @@ const G = {
 };
 
 function partieNeu(stufe, farbeWahl) {
-  clearTimeout(G.timer); popZu('popSpiel');
+  clearTimeout(G.timer); popZu('popSpiel'); hinweisGelesen('popSpiel');
   const meine = farbeWahl === 'z' ? (Math.random() < .5 ? 'w' : 'b') : farbeWahl;
   state.partie = { start: START_FEN, zuege: [], meine, stufe, ende: null, gezaehlt: false, tipps: 0 };
   save();
@@ -1124,7 +1124,7 @@ function computerAnstossen() {
     const fb = nurGefahren(hilfe() === 'aus' ? [] : analyseGegnerZug(vorher, m, nach));
     G.meldungen = G.meldungen.filter(x => x.art !== 'info' && !x.stopp).slice(0, 1).concat([kopf], fb).slice(-3);
     renderSpiel();
-    olePop('popSpiel', fuerPop(fb), { warten: tempo().gegner });
+    olePop('popSpiel', fuerPop(fb), { warten: tempo().gegner, immer: true });
   }, tempo().pause);
 }
 
@@ -1139,7 +1139,7 @@ function zugNochmalZeigen() {
   }
 }
 function zurueck() {
-  clearTimeout(G.timer); G.busy = false; popZu('popSpiel');
+  clearTimeout(G.timer); G.busy = false; popZu('popSpiel'); hinweisGelesen('popSpiel');
   if (!G.zuege.length) return;
   // bis zum letzten eigenen Zug zurück (eigener Zug wird auch zurückgenommen)
   do {
@@ -1354,6 +1354,7 @@ function tippKlick() {
 // ── Klick aufs Brett ─────────────────────────────────────────
 function brettKlick(sq) {
   if (popOffen('popSpiel') && !G.pause) popZu('popSpiel');
+  if (BREIT.matches && !G.pause && akt().turn === G.meine) hinweisGelesen('popSpiel');
   const s = akt();
   if (state.partie.ende || G.busy || G.pause || s.turn !== G.meine) return;
   const pc = s.b[sq];
@@ -1379,29 +1380,38 @@ const POP = {};
 const BREIT = window.matchMedia('(min-width: 900px) and (min-aspect-ratio: 1/1)');
 const POP_KARTE = { popSpiel: 'trainerBlase', popAufg: 'aufgBlase' };
 const LEUCHT = { fehler: '--st-rot', warnung: '--st-orange', tipp: '--st-violett', gut: '--st-gruen', info: '--text-2' };
-function karteAufleuchten(id, liste) {
+// Rahmenfarbe der Trainer-Karte (breite Ansicht): ruhig, ohne Pulsieren; null = neutral
+const RANG = ['fehler', 'warnung', 'tipp', 'gut'];
+function karteStatus(id, liste) {
   const blase = document.getElementById(POP_KARTE[id]), karte = blase && blase.closest('.card');
   if (!karte) return;
-  const rang = ['fehler', 'warnung', 'tipp', 'gut', 'info'];
-  const art = rang.find(r => liste.some(x => x.art === r)) || 'info';
+  karte.classList.add('status-karte');
+  const art = liste && RANG.find(r => liste.some(x => x.art === r));
+  if (!art) { karte.removeAttribute('data-status'); return; }
   karte.style.setProperty('--leucht', `var(${LEUCHT[art]})`);
-  karte.classList.remove('aufleuchten');
-  void karte.offsetWidth; // Animation neu starten
-  karte.classList.add('aufleuchten');
-  const weg = () => karte.classList.remove('aufleuchten');
-  karte.addEventListener('animationend', function f(e) { if (e.animationName === 'karteLeuchten' && e.elapsedTime > 2) { weg(); karte.removeEventListener('animationend', f); } });
-  clearTimeout(POP[id + 'k']); POP[id + 'k'] = setTimeout(weg, 2600);
+  karte.dataset.status = art;
 }
+let rundeHinweise = []; // Hinweise zu Linas Zug, bis der Gegner gezogen hat
 const msgHtml = x => `<div class="msg ${x.art}"><span class="lbl">${esc(x.lbl)}</span>${esc(x.txt)}</div>`;
 // liste: Meldungen; aktionen: Knöpfe (dann nur per Knopf schließbar); warten: ms bis zum Erscheinen; autoZu: ms bis zum Ausblenden (0 = bleibt)
 function olePop(id, liste, o) {
   o = o || {};
-  if (!liste.length) return;
+  if (!liste.length && !(BREIT.matches && id === 'popSpiel')) return;
   clearTimeout(POP[id + 'w']);
   POP[id + 'w'] = setTimeout(() => {
     const el = document.getElementById(id);
     clearTimeout(POP[id]);
-    if (BREIT.matches) { popZu(id); karteAufleuchten(id, liste); return; }
+    if (BREIT.matches) {
+      popZu(id);
+      if (id === 'popSpiel' && !(o.aktionen && o.aktionen.length) && G.zuege.length && akt().turn !== G.meine && !state.partie.ende) {
+        rundeHinweise = liste.slice(); karteStatus(id, null); return;   // Gegner zieht gleich: noch nicht färben
+      }
+      const alle = id === 'popSpiel' ? rundeHinweise.concat(liste) : liste;
+      rundeHinweise = [];
+      karteStatus(id, alle);
+      return;
+    }
+    if (!liste.length) return;
     const fest = !!(o.aktionen && o.aktionen.length);
     el.className = 'ole-pop' + (fest ? ' fest' : '');
     el.innerHTML = `<svg class="eule" aria-hidden="true"><use href="#eule"></use></svg><div class="blase">${liste.map(msgHtml).join('')}${fest ? '<div class="pop-aktion"></div>' : ''}</div>`
@@ -1427,6 +1437,7 @@ function olePop(id, liste, o) {
     if (auto && !fest) POP[id] = setTimeout(() => popZu(id), auto);
   }, o.warten || 0);
 }
+function hinweisGelesen(id) { if (id === 'popSpiel') rundeHinweise = []; karteStatus(id, null); }
 function popZu(id) {
   clearTimeout(POP[id]); clearTimeout(POP[id + 'w']);
   const el = document.getElementById(id);
@@ -1603,6 +1614,7 @@ function renderAufgabe() {
 }
 function aufgabeKlick(sq) {
   if (popOffen('popAufg')) popZu('popAufg');
+  if (BREIT.matches) hinweisGelesen('popAufg');
   if (A.fertig) return;
   const s = A.s, pc = s.b[sq];
   if (A.sel >= 0) {
