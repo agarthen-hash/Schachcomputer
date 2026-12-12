@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Schachschule">
-<title>Linas Schachschule v1.5</title>
+<title>Linas Schachschule v1.6</title>
 <script id="modusFrueh">try{var j=JSON.parse(localStorage.getItem("linas_schach_v1"));var m=j&&j.einstellungen&&j.einstellungen.modus;if(m==="dark"||m==="light")document.documentElement.setAttribute("data-mode",m);var t=j&&j.einstellungen&&j.einstellungen.theme;if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
 <style>
 /* ═══════════════════════════════════════════════════════════
@@ -173,8 +173,8 @@ main { padding:var(--sp-4); padding-bottom:calc(var(--sp-6) + env(safe-area-inse
 
 /* ── Brett ───────────────────────────────────────────────── */
 .brett-rahmen { width:min(100%, 640px); position:relative; }
-.ole-pop { position:absolute; z-index:30; top:40px; left:3%; right:3%; display:flex; gap:var(--sp-3); align-items:flex-start;
-  background:var(--surface); border:1px solid var(--line); border-radius:var(--r-lg); box-shadow:var(--sh-3);
+.ole-pop { position:relative; margin-top:var(--sp-2); display:flex; gap:var(--sp-3); align-items:flex-start;
+  background:var(--surface); border:1px solid var(--line); border-radius:var(--r-lg); box-shadow:var(--sh-2);
   padding:var(--sp-3) var(--sp-6) var(--sp-3) var(--sp-3); animation:popEin 280ms var(--ease); cursor:pointer; }
 .ole-pop .eule { width:52px; height:52px; flex:none; }
 .ole-pop .blase { gap:var(--sp-2); }
@@ -183,9 +183,15 @@ main { padding:var(--sp-4); padding-bottom:calc(var(--sp-6) + env(safe-area-inse
 .pop-aktion { display:flex; flex-wrap:wrap; gap:var(--sp-2); }
 .pop-aktion button { flex:1 1 auto; }
 .ole-pop.fest { cursor:default; padding-right:var(--sp-3); }
-/* Handy und Tablet hochkant: Blase unten am Bildschirm, damit sie auch beim Scrollen sichtbar ist */
-@media (max-width: 899px), (max-aspect-ratio: 1/1) {
-  .ole-pop { position:fixed; top:auto; bottom:calc(var(--sp-3) + env(safe-area-inset-bottom)); left:var(--sp-3); right:var(--sp-3); max-width:620px; margin:0 auto; }
+/* Breite Ansicht (PC, Tablet quer): keine Leiste, stattdessen leuchtet die Trainer-Karte auf */
+@media (min-width: 900px) and (min-aspect-ratio: 1/1) {
+  .ole-pop { display:none !important; }
+}
+.card.aufleuchten { animation:karteLeuchten 1.1s var(--ease) 2; }
+@keyframes karteLeuchten {
+  0%   { box-shadow:0 0 0 0 transparent; border-color:var(--line); }
+  35%  { box-shadow:0 0 0 4px color-mix(in srgb, var(--leucht) 55%, transparent); border-color:var(--leucht); }
+  100% { box-shadow:0 0 0 0 transparent; border-color:var(--line); }
 }
 @keyframes popEin { from { opacity:0; transform:translateY(-10px) scale(.97); } to { opacity:1; transform:none; } }
 @media (min-width: 900px) and (min-aspect-ratio: 1/1) {
@@ -355,8 +361,8 @@ details summary { cursor:pointer; font-weight:var(--fw-semi); min-height:32px; d
       <div class="brett-rahmen">
         <div class="brett-info"><span id="infoOben"></span><span class="geschlagen" id="geschlagenOben"></span></div>
         <div class="brett-wrap" id="brettSpiel"></div>
-        <div class="ole-pop" id="popSpiel" hidden></div>
         <div class="brett-info unten"><span id="infoUnten"></span><span class="geschlagen" id="geschlagenUnten"></span></div>
+        <div class="ole-pop" id="popSpiel" hidden></div>
       </div>
       <div class="seite">
         <div class="card">
@@ -543,9 +549,14 @@ details summary { cursor:pointer; font-weight:var(--fw-semi); min-height:32px; d
 <script>
 'use strict';
 // ── Version ──────────────────────────────────────────────────
-const VERSION = '1.5';
-const BUILD_DATE = '05.12.2026';
+const VERSION = '1.6';
+const BUILD_DATE = '12.12.2026';
 const CHANGELOG = [
+  { v:'1.6', d:'12.12.2026', t:[
+    'Oles Hinweise verdecken nie mehr das Brett.',
+    'Am PC leuchtet stattdessen Oles Karte rechts kurz in der Farbe des Hinweises auf (rot, orange, violett, grün).',
+    'Am Handy und Tablet hochkant erscheint der Hinweis als Leiste direkt unter dem Brett.'
+  ]},
   { v:'1.5', d:'05.12.2026', t:[
     'Ole hält das Spiel nur noch an, wenn du selbst eine Figur verschenkst oder gleich mattgesetzt werden kannst.',
     'Verpasste Chancen (ab einer Figur, kein Bauer) kommen nur noch bei „Viel Hilfe“ als kurze Blase, die von selbst verschwindet.',
@@ -1363,8 +1374,24 @@ function umwandlungWahl(c, cb) {
     m => m.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { modalZu(); cb(b.dataset.p); }), true);
 }
 
-// ── Ole als Sprechblase über dem Brett ───────────────────────
+// ── Ole-Hinweis: Handy als Leiste unter dem Brett, PC als Aufleuchten der Karte ──
 const POP = {};
+const BREIT = window.matchMedia('(min-width: 900px) and (min-aspect-ratio: 1/1)');
+const POP_KARTE = { popSpiel: 'trainerBlase', popAufg: 'aufgBlase' };
+const LEUCHT = { fehler: '--st-rot', warnung: '--st-orange', tipp: '--st-violett', gut: '--st-gruen', info: '--text-2' };
+function karteAufleuchten(id, liste) {
+  const blase = document.getElementById(POP_KARTE[id]), karte = blase && blase.closest('.card');
+  if (!karte) return;
+  const rang = ['fehler', 'warnung', 'tipp', 'gut', 'info'];
+  const art = rang.find(r => liste.some(x => x.art === r)) || 'info';
+  karte.style.setProperty('--leucht', `var(${LEUCHT[art]})`);
+  karte.classList.remove('aufleuchten');
+  void karte.offsetWidth; // Animation neu starten
+  karte.classList.add('aufleuchten');
+  const weg = () => karte.classList.remove('aufleuchten');
+  karte.addEventListener('animationend', function f(e) { if (e.animationName === 'karteLeuchten' && e.elapsedTime > 2) { weg(); karte.removeEventListener('animationend', f); } });
+  clearTimeout(POP[id + 'k']); POP[id + 'k'] = setTimeout(weg, 2600);
+}
 const msgHtml = x => `<div class="msg ${x.art}"><span class="lbl">${esc(x.lbl)}</span>${esc(x.txt)}</div>`;
 // liste: Meldungen; aktionen: Knöpfe (dann nur per Knopf schließbar); warten: ms bis zum Erscheinen; autoZu: ms bis zum Ausblenden (0 = bleibt)
 function olePop(id, liste, o) {
@@ -1374,6 +1401,7 @@ function olePop(id, liste, o) {
   POP[id + 'w'] = setTimeout(() => {
     const el = document.getElementById(id);
     clearTimeout(POP[id]);
+    if (BREIT.matches) { popZu(id); karteAufleuchten(id, liste); return; }
     const fest = !!(o.aktionen && o.aktionen.length);
     el.className = 'ole-pop' + (fest ? ' fest' : '');
     el.innerHTML = `<svg class="eule" aria-hidden="true"><use href="#eule"></use></svg><div class="blase">${liste.map(msgHtml).join('')}${fest ? '<div class="pop-aktion"></div>' : ''}</div>`
@@ -1392,6 +1420,9 @@ function olePop(id, liste, o) {
       el.onclick = () => popZu(id);
     }
     el.hidden = false;
+    // Leiste ganz ins Bild holen (Handy), ohne unnötig zu springen
+    const r = el.getBoundingClientRect();
+    if (r.bottom > window.innerHeight || r.top < 0) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     const auto = o.autoZu !== undefined ? o.autoZu : (liste.every(x => x.art === 'gut' || x.art === 'info' || x.kurz) ? 3500 : 0);
     if (auto && !fest) POP[id] = setTimeout(() => popZu(id), auto);
   }, o.warten || 0);
